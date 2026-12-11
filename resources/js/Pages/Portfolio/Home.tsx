@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import servicesCoverImg from "@/assets/services cover on main.webp";
 import { motion, useScroll, useTransform, useReducedMotion, type Variants } from "framer-motion";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SiteShell } from "@/components/site/SiteShell";
 import { SeoHead } from "@/components/site/SeoHead";
 import portraitUrl from "@/assets/portrait.webp";
@@ -18,6 +18,7 @@ import type { Article, CaseStudy, Recommendation } from "@/types";
 import { localizedRecords, localeForIntl, useI18n, type Locale } from "@/i18n";
 
 const CALENDLY_URL = "https://calendly.com/e-mohamadhosein/30min";
+const RECOMMENDATION_ROTATION_INTERVAL = 60_000;
 
 const skills = [
   { name: "PHP", icon: Server },
@@ -320,16 +321,26 @@ export default function HomePage({ articles = [], caseStudies = [], recommendati
 
   const [copied, setCopied] = useState<string | null>(null);
   const [activeRecommendationIndex, setActiveRecommendationIndex] = useState(0);
+  const [hasManuallySelectedRecommendation, setHasManuallySelectedRecommendation] = useState(false);
   const activeRecommendation = recommendations[activeRecommendationIndex] ?? recommendations[0];
-  const showRecommendationControls = recommendations.length > 1;
   const recommendationTotal = recommendations.length;
+  const showRecommendationControls = recommendationTotal > 1;
 
-  const showPreviousRecommendation = () => {
-    setActiveRecommendationIndex((index) => (index - 1 + recommendations.length) % recommendations.length);
-  };
+  useEffect(() => {
+    if (recommendationTotal < 2 || hasManuallySelectedRecommendation) {
+      return;
+    }
 
-  const showNextRecommendation = () => {
-    setActiveRecommendationIndex((index) => (index + 1) % recommendations.length);
+    const timer = window.setInterval(() => {
+      setActiveRecommendationIndex((index) => (index + 1) % recommendationTotal);
+    }, RECOMMENDATION_ROTATION_INTERVAL);
+
+    return () => window.clearInterval(timer);
+  }, [hasManuallySelectedRecommendation, recommendationTotal]);
+
+  const selectRecommendation = (index: number) => {
+    setHasManuallySelectedRecommendation(true);
+    setActiveRecommendationIndex(index);
   };
 
   const copy = (val: string, key: string) => {
@@ -523,7 +534,7 @@ export default function HomePage({ articles = [], caseStudies = [], recommendati
                       key={recommendation.id}
                       animate={variants[role]}
                       transition={{ type: "spring", stiffness: 90, damping: 20 }}
-                      onClick={() => !isCenter && setActiveRecommendationIndex(index)}
+                      onClick={() => !isCenter && selectRecommendation(index)}
                       className={`${isCenter ? "relative sm:absolute sm:inset-0" : "hidden cursor-pointer sm:absolute sm:inset-0 sm:block"} ${role === "hidden" ? "pointer-events-none" : ""}`}
                       style={{ transformOrigin: "center bottom" }}
                     >
@@ -545,7 +556,7 @@ export default function HomePage({ articles = [], caseStudies = [], recommendati
                       <button
                         key={recommendation.id}
                         type="button"
-                        onClick={() => setActiveRecommendationIndex(index)}
+                        onClick={() => selectRecommendation(index)}
                         aria-label={locale === "de" ? `Empfehlung ${index + 1} anzeigen` : `Show recommendation ${index + 1}`}
                         className={`h-1.5 rounded-full transition-all ${
                           index === activeRecommendationIndex ? "w-8 bg-primary" : "w-3 bg-border hover:bg-muted-foreground/40"
@@ -556,7 +567,7 @@ export default function HomePage({ articles = [], caseStudies = [], recommendati
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={showPreviousRecommendation}
+                      onClick={() => selectRecommendation((activeRecommendationIndex - 1 + recommendationTotal) % recommendationTotal)}
                       aria-label="Previous recommendation"
                       className="grid h-10 w-10 place-items-center rounded-full border border-border bg-background/60 text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
                     >
@@ -564,7 +575,7 @@ export default function HomePage({ articles = [], caseStudies = [], recommendati
                     </button>
                     <button
                       type="button"
-                      onClick={showNextRecommendation}
+                      onClick={() => selectRecommendation((activeRecommendationIndex + 1) % recommendationTotal)}
                       aria-label="Next recommendation"
                       className="grid h-10 w-10 place-items-center rounded-full border border-border bg-background/60 text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
                     >
