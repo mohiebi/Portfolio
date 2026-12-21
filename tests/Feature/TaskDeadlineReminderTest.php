@@ -221,6 +221,28 @@ class TaskDeadlineReminderTest extends TestCase
         $this->assertSame(0, $user->notifications()->count());
     }
 
+    public function test_reminder_run_skips_a_task_completed_during_the_due_email(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-12 09:00:00'));
+
+        $user = $this->reminderUser();
+        $task = Task::factory()->for($user)->create([
+            'complete' => false,
+            'status' => Task::STATUS_OPEN,
+            'deadline' => now(),
+        ]);
+
+        $emails = Mockery::mock();
+        $emails->shouldReceive('send')->once()->andReturnUsing(function () use ($task): void {
+            $task->moveToStatus(Task::STATUS_DONE);
+        });
+        Resend::shouldReceive('emails')->once()->andReturn($emails);
+
+        $this->assertSame(0, app(TaskDeadlineReminderService::class)->sendDueReminders());
+        $this->assertTrue($task->fresh()->complete);
+        $this->assertSame(0, $user->notifications()->count());
+    }
+
     public function test_deadline_reminders_do_not_duplicate_the_same_stage(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-07-12 09:00:00'));

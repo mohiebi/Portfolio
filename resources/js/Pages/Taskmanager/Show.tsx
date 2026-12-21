@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from "@inertiajs/react";
+import { Head, Link, router, useForm } from "@inertiajs/react";
 import { type FormEvent, useState } from "react";
 import { AlarmClock, AlertTriangle, ArrowLeft, CalendarClock, Check, Circle, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { SiteShell } from "@/components/site/SiteShell";
@@ -43,6 +43,13 @@ export default function TaskShow({ task }: Props) {
   const status = getTaskStatus(currentTask);
   const deadlineState = getDeadlineState(currentTask);
 
+  const applyUpdatedTask = (updatedTask: Task, completedSubtask = false) => {
+    setCurrentTask(updatedTask);
+    if (completedSubtask || (status !== "done" && getTaskStatus(updatedTask) === "done")) {
+      router.reload({ only: ["auth"] });
+    }
+  };
+
   const setSubtaskWorking = (subtaskId: number, working: boolean) => {
     setWorkingSubtaskIds((current) =>
       working
@@ -73,7 +80,7 @@ export default function TaskShow({ task }: Props) {
         },
       );
 
-      setCurrentTask(updatedTask);
+      applyUpdatedTask(updatedTask);
       setNewTitle("");
       setNewDetails("");
       setNewDeadline("");
@@ -120,7 +127,7 @@ export default function TaskShow({ task }: Props) {
         },
       );
 
-      setCurrentTask(updatedTask);
+      applyUpdatedTask(updatedTask);
       cancelEditing();
     } catch (error) {
       setSubtaskError(getMessage(error));
@@ -130,6 +137,7 @@ export default function TaskShow({ task }: Props) {
   };
 
   const handleToggleSubtask = async (subtask: Task) => {
+    const nextStatus = getTaskStatus(subtask) === "done" ? "open" : "done";
     setSubtaskWorking(subtask.id, true);
     setSubtaskError(null);
 
@@ -138,13 +146,11 @@ export default function TaskShow({ task }: Props) {
         `/taskmanager/${currentTask.id}/subtasks/${subtask.id}`,
         {
           method: "PATCH",
-          body: {
-            status: getTaskStatus(subtask) === "done" ? "open" : "done",
-          },
+          body: { status: nextStatus },
         },
       );
 
-      setCurrentTask(updatedTask);
+      applyUpdatedTask(updatedTask, nextStatus === "done");
     } catch (error) {
       setSubtaskError(getMessage(error));
     } finally {
@@ -164,7 +170,7 @@ export default function TaskShow({ task }: Props) {
         },
       );
 
-      setCurrentTask(updatedTask);
+      applyUpdatedTask(updatedTask);
     } catch (error) {
       setSubtaskError(getMessage(error));
     } finally {

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Taskrequest;
 use App\Models\Task;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class TaskmanagerController extends Controller
@@ -164,7 +165,7 @@ class TaskmanagerController extends Controller
             $data['complete'] = $data['status'] === Task::STATUS_DONE;
         }
 
-        $taskmanager->update($data);
+        DB::transaction(fn () => $taskmanager->update($data));
 
         return redirect()->route('taskmanager.show', ['taskmanager' => $taskmanager->id])
             ->with('success', 'Task updated.');
@@ -235,13 +236,17 @@ class TaskmanagerController extends Controller
         $task = $this->ownedParentTask($task);
         $data = $this->validatedSubtaskData($request, true);
 
-        $subtask = $task->subtasks()->create([
-            ...$data,
-            'user_id' => auth()->id(),
-            'description' => $data['description'] ?? '',
-        ]);
+        $subtask = DB::transaction(function () use ($task, $data): Task {
+            $subtask = $task->subtasks()->create([
+                ...$data,
+                'user_id' => auth()->id(),
+                'description' => $data['description'] ?? '',
+            ]);
 
-        $task->syncStatusFromSubtasks();
+            $task->syncStatusFromSubtasks();
+
+            return $subtask;
+        });
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -261,8 +266,10 @@ class TaskmanagerController extends Controller
         $subtask = $this->ownedSubtask($task, $subtask);
         $data = $this->validatedSubtaskData($request);
 
-        $subtask->update($data);
-        $task->syncStatusFromSubtasks();
+        DB::transaction(function () use ($task, $subtask, $data): void {
+            $subtask->update($data);
+            $task->syncStatusFromSubtasks();
+        });
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -282,8 +289,10 @@ class TaskmanagerController extends Controller
         $subtask = $this->ownedSubtask($task, $subtask);
         $deletedSubtaskId = $subtask->id;
 
-        $subtask->delete();
-        $task->syncStatusFromSubtasks();
+        DB::transaction(function () use ($task, $subtask): void {
+            $subtask->delete();
+            $task->syncStatusFromSubtasks();
+        });
 
         if ($request->expectsJson()) {
             return response()->json([

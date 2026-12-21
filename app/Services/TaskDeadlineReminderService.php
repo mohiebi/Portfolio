@@ -8,6 +8,7 @@ use App\Notifications\TaskDeadlineReminder;
 use App\Notifications\TaskDueDigest;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class TaskDeadlineReminderService
 {
@@ -56,8 +57,10 @@ class TaskDeadlineReminderService
      */
     private function sendStage(User $user, string $stage, string $remindedAtColumn, callable $deadlineConstraint): int
     {
-        $tasks = $deadlineConstraint($this->applyActiveDeadlineTaskConstraints($user->tasks()))
-            ->whereNull($remindedAtColumn)
+        $pendingTasks = $deadlineConstraint($this->applyActiveDeadlineTaskConstraints($user->tasks()))
+            ->whereNull($remindedAtColumn);
+
+        $tasks = (clone $pendingTasks)
             ->with('parent')
             ->orderBy('id')
             ->get();
@@ -74,18 +77,26 @@ class TaskDeadlineReminderService
 
         $now = now();
 
-        foreach ($tasks as $task) {
-            $user->notify(new TaskDeadlineReminder($task, $stage));
+        $sent = 0;
 
-            try {
+        foreach ($tasks as $candidate) {
+            $sent += DB::transaction(function () use ($pendingTasks, $candidate, $user, $stage, $remindedAtColumn, $now): int {
+                $task = (clone $pendingTasks)->lockForUpdate()->find($candidate->id);
+
+                if ($task === null) {
+                    return 0;
+                }
+
+                $task->setRelation('parent', $candidate->parent);
+                $user->notify(new TaskDeadlineReminder($task, $stage));
                 $task->timestamps = false;
                 $task->forceFill([$remindedAtColumn => $now])->saveQuietly();
-            } finally {
-                $task->timestamps = true;
-            }
+
+                return 1;
+            });
         }
 
-        return $tasks->count();
+        return $sent;
     }
 
     private function applyActiveDeadlineTaskConstraints($query)
