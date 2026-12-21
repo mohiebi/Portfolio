@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Notifications\TaskDeadlineReminder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Auth;
 
 class Task extends Model
@@ -36,45 +38,51 @@ class Task extends Model
 
     public function toggleComplete(): void
     {
-        $this->complete = ! $this->complete;
-        $this->status = $this->complete ? self::STATUS_DONE : self::STATUS_OPEN;
-        $this->save();
-
-        if ($this->complete) {
-            $this->markSubtasksDone();
-
-            return;
-        }
-
-        $this->markSubtasksOpen();
+        $this->moveToStatus($this->complete ? self::STATUS_OPEN : self::STATUS_DONE);
     }
 
     public function moveToStatus(string $status): void
     {
-        $this->status = $status;
-        $this->complete = $status === self::STATUS_DONE;
-        $this->save();
+        $this->getConnection()->transaction(function () use ($status): void {
+            $this->status = $status;
+            $this->complete = $status === self::STATUS_DONE;
+            $this->save();
 
-        if ($status === self::STATUS_DONE) {
-            $this->markSubtasksDone();
-
-            return;
-        }
-
-        if ($status === self::STATUS_OPEN) {
-            $this->markSubtasksOpen();
-        }
+            if ($status === self::STATUS_DONE) {
+                $this->markSubtasksDone();
+            } elseif ($status === self::STATUS_OPEN) {
+                $this->markSubtasksOpen();
+            }
+        });
     }
 
     public function markSubtasksDone(): void
     {
-        $this->subtasks()
+        $completed = $this->subtasks()
             ->where('complete', false)
             ->update([
                 'complete' => true,
                 'status' => self::STATUS_DONE,
                 'done_at' => now(),
             ]);
+
+        if ($completed > 0) {
+            $this->markDeadlineNotificationsAsRead($this->subtasks()->done()->reorder()->pluck('id')->all());
+        }
+    }
+
+    /**
+     * @param  list<int>  $taskIds
+     */
+    private function markDeadlineNotificationsAsRead(array $taskIds): void
+    {
+        DatabaseNotification::query()
+            ->where('notifiable_type', (new User)->getMorphClass())
+            ->where('notifiable_id', $this->user_id)
+            ->where('type', TaskDeadlineReminder::class)
+            ->whereIn('data->task_id', $taskIds)
+            ->unread()
+            ->update(['read_at' => now()]);
     }
 
     public function markSubtasksOpen(): void
@@ -214,7 +222,11 @@ class Task extends Model
             }
         });
 
-        static::updated(function ($task) {
+        static::updated(function (Task $task): void {
+            if ($task->wasChanged(['status', 'complete']) && ($task->status === self::STATUS_DONE || $task->complete)) {
+                $task->markDeadlineNotificationsAsRead([$task->id]);
+            }
+
             if ($task->wasChanged('deadline')) {
                 $task->newQueryWithoutScopes()
                     ->whereKey($task->getKey())

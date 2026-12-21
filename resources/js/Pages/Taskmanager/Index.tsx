@@ -166,6 +166,9 @@ export default function TasksIndex({ tasks, demoMode = false, telegramConnected 
       setSavedTasks((current) =>
         current.map((item) => (item.id === updatedTask.id ? updatedTask : item)),
       );
+      if (status === "done") {
+        router.reload({ only: ["auth"] });
+      }
     } catch (error) {
       setSavedTasks((current) => current.map((item) => (item.id === task.id ? task : item)));
       setActionError(getMessage(error));
@@ -204,6 +207,9 @@ export default function TasksIndex({ tasks, demoMode = false, telegramConnected 
       setSavedTasks((current) =>
         current.map((item) => (item.id === updatedTask.id ? updatedTask : item)),
       );
+      if (nextStatus === "done") {
+        router.reload({ only: ["auth"] });
+      }
     } catch (error) {
       setActionError(getMessage(error));
     } finally {
